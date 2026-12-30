@@ -1,9 +1,14 @@
+import { billing } from './platform.js'
+
 // Persist only settlement statistics. Prices are derived, never checkpointed.
 export function createProjection(estimateTurn, config = {}) {
   const views = new WeakMap()
+  const childViews = new WeakMap()
   function summarize(turn, calls) {
     const { usage, contextWindow } = calls.at(-1)
     const result = { turn: Number(turn), ...estimateTurn(calls, config) }
+    const platformBilling = calls.at(-1).platformBilling
+    if (platformBilling) result.platformBilling = platformBilling
     const messageId = calls.findLast(call => call.messageId != null)?.messageId
     if (messageId != null) result.messageId = messageId
     // Historical estimate: contextPressure prompt sample, plus output; public API lacks replay-time surface deltas.
@@ -14,26 +19,48 @@ export function createProjection(estimateTurn, config = {}) {
     if (contextWindow > 0) result.contextWindow = contextWindow
     return result
   }
-  function view({ turns, latest }) {
+  function view({ turns, latest, children }) {
     if (!views.has(turns)) {
       const rows = Object.entries(turns).map(([id, calls]) => [id, summarize(id, calls)])
       views.set(turns, { turns: Object.fromEntries(rows), ...(latest == null ? {} : { latest }) })
     }
-    return views.get(turns)
+    let value = views.get(turns)
+    if (latest != null && !value.summary) {
+      value = { ...value, summary: estimateTurn(Object.values(turns).flat(), config) }
+      views.set(turns, value)
+    }
+    if (!children) return value
+    if (!childViews.has(children)) childViews.set(children, new WeakMap())
+    const cache = childViews.get(children)
+    if (!cache.has(value)) cache.set(value, { ...value, children })
+    return cache.get(value)
   }
   function apply(state, { type, data, time }) {
+    if (type === 'user/message') {
+      const source = data.source
+      if (source?.kind !== 'subagent-settled') return state
+      const id = source.senderSessionId
+      if (typeof id !== 'string' || !id.trim() || id in Object.prototype || Object.hasOwn(state.children ?? {}, id)) return state
+      const platformBilling = billing(source.platformBilling)
+      if (platformBilling?.creditStatus !== 'partial') return state
+      return { ...state, children: { ...state.children, [id]: { platformBilling } } }
+    }
     if (type === 'request/context') return { ...state, window: data.contextWindow ?? null }
     if (type === 'step/start' || type === 'llm/retry-started') {
       return { ...state, active: { turn: data.turn, step: data.step, time }, sampled: false }
     }
     if (type === 'turn/end') {
       const { turn } = data
-      const next = state.pending?.turn === turn ? state.pending.calls : undefined
-      if (!next) return { turns: state.turns, latest: state.latest, window: state.window }
+      let next = state.pending?.turn === turn ? state.pending.calls : undefined
+      if (!next) return { turns: state.turns, latest: state.latest, window: state.window, children: state.children }
+      const platformBilling = billing(data.platformBilling)
+      if (platformBilling && next.every(call => call.provider === platformBilling.provider)) {
+        next = [...next.slice(0, -1), { ...next.at(-1), platformBilling }]
+      }
       const turns = { ...state.turns, [turn]: next }
       const cached = views.get(state.turns)
       if (cached) views.set(turns, { latest: turn, turns: { ...cached.turns, [turn]: summarize(turn, next) } })
-      return { turns, latest: turn, window: state.window }
+      return { turns, latest: turn, window: state.window, children: state.children }
     }
     const message = type === 'assistant/message'
     if (!message && type !== 'assistant/attempt') return state
@@ -56,5 +83,5 @@ export function createProjection(estimateTurn, config = {}) {
     const next = [...(replace ? calls.slice(0, -1) : calls), call]
     return { ...state, pending: { turn, calls: next }, active, sampled: true }
   }
-  return { key: 'turnCost', stateVersion: 3, init: () => ({ turns: {} }), apply, wire: { view } }
+  return { key: 'turnCost', stateVersion: 4, init: () => ({ turns: {} }), apply, wire: { view } }
 }

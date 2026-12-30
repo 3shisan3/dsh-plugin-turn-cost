@@ -4,19 +4,49 @@ import { readFileSync } from 'node:fs'
 import { runInNewContext } from 'node:vm'
 const code = readFileSync(new URL('../client.js', import.meta.url), 'utf8')
 const tail = 'conversation.chat.turnTail', native = 'conversation.chat.turnCost', dock = 'conversation.composer.dock'
-function load(names, lang = 'zh') {
+function load(names, lang = 'zh', control = {}) {
   let module, dict
   const slots = {}
-  runInNewContext(code, { window: { __ModuleLoader__: { load: m => { module = m } } } })
+  const waiting = new Map(), live = new Map(), declared = new Set(names)
+  control.add = n => {
+    declared.add(n)
+    if (waiting.has(n) && !live.has(n)) live.set(n, waiting.get(n)())
+  }
+  control.drop = n => { declared.delete(n); live.get(n)?.(); live.delete(n) }
+  control.stop = () => { waiting.clear(); for (const n of live.keys()) control.drop(n) }
+  runInNewContext(code, { queueMicrotask, window: { __ModuleLoader__: { load: m => { module = m } } } })
   assert.equal(module.id, 'dsh-plugin-turn-cost')
   const createElement = (tag, props, ...children) => typeof tag === 'function' ? tag(props) : `<${tag}>${children.flat().filter(x => x !== false).join('')}</${tag}>`
   module.factory(id => { assert.equal(id, 'react'); return { createElement, Fragment: 'fragment', useState: () => [true], useLayoutEffect() {}, useRef() {} } }).apply({
     effect: fn => fn(), locale: { register: (_, texts) => { dict = texts[lang] } },
-    slots: { spec: n => names.includes(n), inject(n, fn) { assert.ok(names.includes(n)); fn() },
-      register({ name }, render) { slots[name] = props => render({ t: k => dict[k], ...props }) } },
+    slots: { spec: n => declared.has(n), inject(n, fn) {
+      assert.ok(!waiting.has(n)); waiting.set(n, fn)
+      if (declared.has(n)) control.add(n)
+    }, register({ name, order }, render) {
+      assert.ok(declared.has(name) && !slots[name])
+      if (name.endsWith('-actions')) assert.equal(order, 100)
+      slots[name] = props => render({ t: k => dict[k], ...props })
+      return () => { delete slots[name] }
+    } },
   })
   return slots
 }
+test('late declarations, replacement, fallback and unload', async () => {
+  const old = 'conversation.chat.assistant-actions', next = 'conversation.chat.trailing-actions'
+  const metric = 'subagent.catalog.metric', host = {}
+  const app = load([old, dock], 'zh', host)
+  await Promise.resolve()
+  for (const n of [metric, next, native]) host.add(n)
+  assert.deepEqual(Object.keys(app).sort(), [metric, next, native].sort())
+  for (const n of [metric, next, native]) host.drop(n)
+  await Promise.resolve()
+  assert.deepEqual(Object.keys(app).sort(), [old, dock].sort())
+  for (const n of [metric, next, native]) host.add(n)
+  host.stop()
+  host.add(tail)
+  await Promise.resolve()
+  assert.deepEqual(app, {})
+})
 const data = { totalTokens: 1, totalCost: '0.000001', currency: 'CNY', contextTokens: 2, contextWindow: 8,
   groups: [{ period: 'offPeak', source: 'reference', model: 'demo', currency: 'CNY', multiplier: '0.5', cacheUnavailable: true,
     rows: [{ kind: 'miss', tokens: 1, unitPrice: '1', amount: '0.000001' }], totalCost: '0.000001' }] }
@@ -27,6 +57,39 @@ test('legacy and missing slots', () => {
   assert.match(app[dock](props), /最近一轮/)
   assert.match(app[tail](props), /demo.*空闲.*半价.*单价.*0.000001.*缺少缓存拆分.*上下文估算.*25[.]0%/)
   assert.equal(app[tail]({ ...props, turn: { turn: 2 } }), null)
+})
+const billing = { provider: 'codebuddy', creditStatus: 'known', settled: true, credits: '0.00' }
+test('only settled known zero is explicit, even without groups', () => {
+  const show = (fields, extra = {}) => load([native])[native]({ turn: 0, placement: 'summary',
+    useProjection: () => ({ turns: { 0: { ...extra, platformBilling: { ...billing, ...fields } } } }) })
+  assert.match(show({}), /本轮 0 积分/)
+  const partialZero = show({ creditStatus: 'partial', settled: false })
+  assert.match(partialZero, /已上报0积分[(]不完整[)]/)
+  assert.doesNotMatch(partialZero, /免费|本轮 0 积分/)
+  for (const fields of [{ settled: false }, { creditStatus: 'unknown' }, { credits: '0e1' }, { credits: 0 }]) {
+    const html = show(fields, { ...data, totalCost: '0' })
+    assert.match(html, /积分未知.*API 等值/)
+    assert.doesNotMatch(html, /免费|0 积分/)
+  }
+  assert.match(show({ creditStatus: 'partial', credits: '1.23456789' }), /部分已知 1.23456789 积分/)
+})
+test('child metric isolates native and external totals', () => {
+  const name = 'subagent.catalog.metric'
+  const metric = load([name])[name]
+  const childProjectionValues = { turnCost: { summary: data } }
+  const parentProjectionValues = { turnCost: { children: { x: { platformBilling: { ...billing, provider: 'codebuddy_intl' } } } } }
+  const args = { childId: 'x', childProjectionValues, parentProjectionValues }
+  assert.match(metric(args), /子会话.*API 等值/)
+  assert.match(metric({ ...args, external: true }), /子会话 0 积分/)
+  assert.equal(metric({ ...args, external: true, childId: 'y' }), null)
+})
+test('prefer trailing actions without duplicating controls', () => {
+  const old = 'conversation.chat.assistant-actions', name = 'conversation.chat.trailing-actions'
+  const app = load([old, name, tail])
+  assert.equal(app[old], undefined)
+  const args = { ...props, messageId: 'x', useProjection: () => ({ turns: { 0: { messageId: 'x', platformBilling: billing } } }) }
+  assert.match(app[name](args), /本轮 0 积分/)
+  assert.equal(app[tail](args), null)
 })
 test('native controls remain unique', () => {
   const app = load([native, tail, dock], 'en')

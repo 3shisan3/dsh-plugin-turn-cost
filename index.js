@@ -14,8 +14,8 @@ export async function apply(ctx, { pricingJson = '{}' } = {}) {
   }
   const projection = createProjection(estimateTurn, pricing)
   const turns = z.record(z.string(), z.unknown())
-  projection.stateSchema = z.object({ turns, latest: z.number().optional(), active: z.unknown().optional(),
+  projection.stateSchema = z.object({ turns, children: turns.optional(), latest: z.number().optional(), active: z.unknown().optional(),
     pending: z.unknown().optional(), sampled: z.boolean().optional(), window: z.number().nullable().optional() })
-  projection.wire.viewSchema = z.object({ turns, latest: z.number().optional() })
+  projection.wire.viewSchema = z.object({ summary: z.unknown().optional(), turns, children: turns.optional(), latest: z.number().optional() })
   await ctx.sessionProjections.register(projection)
 }

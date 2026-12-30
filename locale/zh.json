@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "本轮消耗额度",
-    "description": "点击回复末尾的额度图标查看纵向费用明细。GPT / Codex 按公开 API 美元价估算，DeepSeek 按配置的人民币参考价估算。根据 DSH 最终用量在本地估算，非实际账单。pricingJson 可设置 models 和 timePolicies，默认 {}。不新增模型请求，不外发数据。停用后不再显示估算。",
+    "description": "点击回复末尾的额度图标查看纵向费用明细；按钮优先位于时间前最右侧的 trailing-actions 槽，不支持时退回 assistant-actions（复制操作之后）。增强版 DSH 的子智能体悬浮窗按子会话独立估价。CodeBuddy 上报积分与 API 参考费用分开显示；缺失、部分已知或未结算的积分显示为积分未知或部分已知，不当作免费或 0 积分。这些入口仅在 DSH 支持对应槽位时显示，老版 DSH 不改变基础行为。GPT / Codex 按公开 API 美元价估算，DeepSeek 按配置的人民币参考价估算。根据 DSH 最终用量在本地估算，非实际账单，不自动回填旧数据。pricingJson 可设置 models 和 timePolicies，默认 {}。不新增模型请求，不外发数据。停用后不再显示估算。",
     "detail": "docs/DETAIL.zh.md"
   }
 }
