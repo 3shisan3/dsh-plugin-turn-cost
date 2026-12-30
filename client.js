@@ -58,7 +58,7 @@ window.__ModuleLoader__.load({
         g.cacheUnavailable && h('div', null, t('split')))
     }
 
-    function Popover({ label, latest, body }) {
+    function Popover({ label, latest, footer, body }) {
       const anchor = useRef(null), panel = useRef(null)
       const [open, setOpen] = useState(false)
       useLayoutEffect(() => {
@@ -95,15 +95,32 @@ window.__ModuleLoader__.load({
           box.hidePopover?.()
         }
       }, [open])
+      const style = footer
+        ? { ...base, display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', flexWrap: 'wrap',
+            columnGap: 12, rowGap: 2, width: '100%', boxSizing: 'border-box', marginTop: 10,
+            paddingTop: 8, paddingLeft: 0, paddingRight: 0, paddingBottom: 0, border: 0, borderTop: line,
+            borderRadius: 0, cursor: 'pointer', textAlign: 'start', background: open ? tint : 'transparent' }
+        : { ...base, display: 'inline-flex', alignItems: 'center', gap: 4, cursor: 'pointer', border: 0,
+            padding: 4, borderRadius: 6, background: open ? tint : 'transparent' }
+      const content = footer
+        ? [
+            h('span', { style: { display: 'inline-flex', alignItems: 'baseline', flexWrap: 'wrap', gap: '0 6px',
+              minWidth: 0, maxWidth: '100%', flex: '0 1 auto' } },
+              h('span', { style: { color: 'var(--dsw-alias-label-secondary, currentColor)', overflowWrap: 'anywhere' } }, footer.label),
+              footer.note && h('span', { style: { fontSize: 11, lineHeight: '16px', fontWeight: 400, opacity: 0.72,
+                color: 'var(--dsw-alias-label-tertiary, currentColor)' } }, footer.note)),
+            footer.value && h('span', { style: { marginLeft: 'auto', minWidth: 0, maxWidth: '100%', textAlign: 'right',
+              color: 'var(--dsw-alias-label-secondary, currentColor)', fontVariantNumeric: 'tabular-nums',
+              overflowWrap: 'anywhere' } }, footer.value),
+          ]
+        : [h('svg', { width: 16, height: 16, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 1.8, 'aria-hidden': true },
+            h('ellipse', { cx: 12, cy: 5, rx: 8, ry: 3 }),
+            h('path', { d: 'M4 5v14a8 3 0 0 0 16 0V5M4 12a8 3 0 0 0 16 0' })), latest && label]
       return h(Fragment, null,
         h('button', { type: 'button', title: label, ref: anchor, 'aria-label': label, 'aria-expanded': open,
           'aria-haspopup': 'dialog', 'data-turn-cost': latest ? 'latest' : 'turn',
           onClick: e => { e.stopPropagation(); setOpen(!open) },
-          style: { ...base, display: 'inline-flex', alignItems: 'center', gap: 4, cursor: 'pointer', border: 0,
-            padding: 4, borderRadius: 6, background: open ? tint : 'transparent' } },
-          h('svg', { width: 16, height: 16, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 1.8, 'aria-hidden': true },
-            h('ellipse', { cx: 12, cy: 5, rx: 8, ry: 3 }),
-            h('path', { d: 'M4 5v14a8 3 0 0 0 16 0V5M4 12a8 3 0 0 0 16 0' })), latest && label),
+          style }, content),
         open && h('div', { role: 'dialog', 'aria-label': label, 'data-turn-cost-panel': '', ref: panel,
           onClick: e => e.stopPropagation(), style: { ...base, position: 'fixed', inset: 'auto', margin: 0, zIndex: 10000,
             width: 320, maxWidth: 'calc(100vw - 16px)', boxSizing: 'border-box', overflow: 'auto', overscrollBehavior: 'contain',
@@ -142,16 +159,16 @@ window.__ModuleLoader__.load({
       return display(data, 'child', t)
     }
 
-    function card({ useProjection, turn, placement, messageId, actions, t }) {
+    function card({ useProjection, turn, placement, messageId, actions, t, footer }) {
       const view = useProjection('turnCost')
       const latest = placement === 'latest'
       const data = placement === 'action' ? byMessage(view?.turns, messageId)
         : view?.turns?.[latest ? view.latest : turn?.turn ?? turn]
       if (data && actions && byMessage(view.turns, data.messageId) === data) return null
-      return display(data, placement, t)
+      return display(data, placement, t, footer)
     }
 
-    function display(data, placement, t) {
+    function display(data, placement, t, footer) {
       const latest = placement === 'latest'
       const child = placement === 'child'
       const credits = creditLabel(data?.platformBilling, t, child)
@@ -164,6 +181,11 @@ window.__ModuleLoader__.load({
       const api = groups.length ? [t('equivalent'), partial && t('partial'), cost].filter(Boolean).join(' ') : ''
       const label = credits || child ? [credits || t('child'), api].filter(Boolean).join(' · ')
         : [t(latest ? 'latest' : 'estimate'), partial && t('partial'), free && t('free'), cost].filter(Boolean).join(' ')
+      const footerContent = footer && latest ? {
+        label: credits || t('latest'),
+        note: credits ? '' : [partial && t('partial'), free && t('free')].filter(Boolean).join(' '),
+        value: credits ? api : cost,
+      } : null
       if (child || placement === 'summary') return h('span', { style: base }, label)
       const { contextTokens: used, contextWindow: max } = data
       const percent = used != null && max > 0 ? (100 * used / max).toFixed(1) + '%' : null
@@ -182,7 +204,7 @@ window.__ModuleLoader__.load({
             h('span', { style: { width: 16, height: 16, borderRadius: '50%', mask: 'radial-gradient(transparent 42%, black 45%)',
               background: `conic-gradient(#7195ea ${percent}, ${tint} 0)` } }), t('context'), ' ', percent)),
         groups.length > 0 && h('div', { style: muted }, t(credits || groups.some(g => g.currency === 'USD' || /gpt/i.test(g.model)) ? 'api' : 'note')))
-      return detail ? body() : h(Popover, { label, latest, body })
+      return detail ? body() : h(Popover, { label, latest, footer: footerContent, body })
     }
 
     return {
@@ -222,7 +244,9 @@ window.__ModuleLoader__.load({
         }
         const action = props => h(card, { ...props, placement: 'action' })
         prefer(trailing, action, old, action)
-        prefer('conversation.chat.turnCost', card, 'conversation.composer.dock',
+        prefer('conversation.chat.turnCost',
+          props => h(card, { ...props, footer: props.placement === 'latest' }),
+          'conversation.composer.dock',
           props => h(card, { ...props, placement: 'latest' }))
         ctx.slots.inject('subagent.catalog.metric', () => mount('subagent.catalog.metric', metric))
         ctx.slots.inject('subagent.activity.metric', () => mount('subagent.activity.metric', metric))

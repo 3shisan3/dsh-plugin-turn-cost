@@ -16,7 +16,11 @@ function load(names, lang = 'zh', control = {}) {
   control.stop = () => { waiting.clear(); for (const n of live.keys()) control.drop(n) }
   runInNewContext(code, { queueMicrotask, window: { __ModuleLoader__: { load: m => { module = m } } } })
   assert.equal(module.id, 'dsh-plugin-turn-cost')
-  const createElement = (tag, props, ...children) => typeof tag === 'function' ? tag(props) : `<${tag}>${children.flat().filter(x => x !== false).join('')}</${tag}>`
+  const createElement = (tag, props, ...children) => {
+    if (typeof tag === 'function') return tag(props)
+    control.nodes?.push({ tag, props: props ?? {}, children })
+    return `<${tag}>${children.flat().filter(x => x !== false).join('')}</${tag}>`
+  }
   module.factory(id => { assert.equal(id, 'react'); return { createElement, Fragment: 'fragment', useState: () => [true], useLayoutEffect() {}, useRef() {} } }).apply({
     effect: fn => fn(), locale: { register: (_, texts) => { dict = texts[lang] } },
     slots: { spec: n => declared.has(n), inject(n, fn) {
@@ -138,4 +142,91 @@ test('mixed pricing preserves currencies and explains subscription', () => {
     groups: [...data.groups, { ...data.groups[0], currency: 'USD', model: 'GPT', cacheSavings: '1', callCount: 3 }] }
   const html = load([tail])[tail]({ ...props, useProjection: () => ({ turns: { 0: mixed } }) })
   assert.match(html, /¥0.00000100 .*\$2.*<details>.*GPT.*3 次调用.*缓存节省.*\$1.*不代表订阅扣费/)
+})
+test('native latest footer is a full-width aligned control with theme-safe styling', () => {
+  const nodes = []
+  const app = load([native], 'zh', { nodes })
+  const partial = { ...data, currency: 'USD', partial: true, knownCost: '6.7342776', totalCost: null,
+    groups: [{ ...data.groups[0], currency: 'USD', totalCost: null }] }
+  const html = app[native]({ ...props, placement: 'latest', useProjection: () => ({ latest: 0, turns: { 0: partial } }) })
+  const button = nodes.find(n => n.tag === 'button' && n.props['data-turn-cost'] === 'latest')
+  assert.ok(button)
+  assert.equal(button.props['aria-label'], '最近一轮 部分已知 $6.73427760')
+  assert.equal(button.props.type, 'button')
+  assert.equal(button.props['aria-haspopup'], 'dialog')
+  assert.equal(typeof button.props.onClick, 'function')
+  const style = button.props.style
+  assert.equal(style.width, '100%')
+  assert.equal(style.boxSizing, 'border-box')
+  assert.equal(style.borderTop, '1px solid color-mix(in srgb, currentColor 12%, transparent)')
+  assert.equal(style.marginTop, 10)
+  assert.equal(style.paddingTop, 8)
+  assert.equal(style.paddingLeft, 0)
+  assert.equal(style.paddingRight, 0)
+  assert.equal(style.justifyContent, 'space-between')
+  assert.equal(style.flexWrap, 'wrap')
+  const inner = html.match(/<button>(.*?)<\/button>/)?.[1]
+  assert.ok(inner)
+  assert.doesNotMatch(inner, /<svg/)
+  assert.match(inner, /^<span><span>最近一轮<\/span><span>部分已知<\/span><\/span><span>\$6[.]73427760<\/span>$/)
+  const note = nodes.find(n => n.tag === 'span' && n.children[0] === '部分已知')
+  assert.ok(note)
+  assert.equal(note.props.style.fontSize, 11)
+  assert.equal(note.props.style.fontWeight, 400)
+  assert.equal(note.props.style.opacity, 0.72)
+  assert.match(note.props.style.color, /var\(--dsw-alias-label-tertiary/)
+  const value = nodes.find(n => n.tag === 'span' && n.children[0] === '$6.73427760')
+  assert.ok(value)
+  assert.equal(value.props.style.textAlign, 'right')
+  assert.equal(value.props.style.fontVariantNumeric, 'tabular-nums')
+  assert.equal(value.props.style.marginLeft, 'auto')
+  assert.equal(value.props.style.minWidth, 0)
+  assert.equal(value.props.style.overflowWrap, 'anywhere')
+  const dialog = nodes.find(n => n.tag === 'div' && n.props.role === 'dialog')
+  assert.ok(dialog)
+  assert.equal(dialog.props['aria-label'], '最近一轮 部分已知 $6.73427760')
+})
+test('composer.dock fallback keeps the compact icon reading', () => {
+  const nodes = []
+  const app = load([dock], 'zh', { nodes })
+  const partial = { ...data, currency: 'USD', partial: true, knownCost: '6.7342776', totalCost: null,
+    groups: [{ ...data.groups[0], currency: 'USD', totalCost: null }] }
+  const html = app[dock]({ ...props, useProjection: () => ({ latest: 0, turns: { 0: partial } }) })
+  const button = nodes.find(n => n.tag === 'button' && n.props['data-turn-cost'] === 'latest')
+  assert.ok(button)
+  assert.equal(button.props.style.display, 'inline-flex')
+  assert.equal(button.props.style.padding, 4)
+  assert.equal(button.props.style.borderTop, undefined)
+  assert.equal(button.props.style.width, undefined)
+  assert.match(html, /<button><svg/)
+  assert.match(html, /最近一轮 部分已知 \$6[.]73427760/)
+})
+test('native latest footer keeps multi-currency precision and wraps without overflow', () => {
+  const nodes = []
+  const app = load([native], 'en', { nodes })
+  const mixed = { ...data, partial: true, knownCost: '6.7342776', totalCost: null,
+    currencyTotals: [
+      { currency: 'USD', knownCost: '6.7342776', totalCost: '6.7342776' },
+      { currency: 'CNY', knownCost: '48.123456789', totalCost: '48.123456789' },
+    ],
+    groups: [
+      { ...data.groups[0], currency: 'USD', totalCost: null },
+      { ...data.groups[0], currency: 'CNY', totalCost: null },
+    ] }
+  const html = app[native]({ ...props, placement: 'latest', useProjection: () => ({ latest: 0, turns: { 0: mixed } }) })
+  const button = nodes.find(n => n.tag === 'button' && n.props['data-turn-cost'] === 'latest')
+  assert.ok(button)
+  assert.equal(button.props['aria-label'], 'Last turn Partial $6.73427760 / ¥48.123456789')
+  const style = button.props.style
+  assert.equal(style.flexWrap, 'wrap')
+  assert.equal(style.minWidth, 0)
+  assert.equal(style.maxWidth, '100%')
+  assert.equal(style.columnGap, 12)
+  const value = nodes.find(n => n.tag === 'span' && n.children[0] === '$6.73427760 / ¥48.123456789')
+  assert.ok(value)
+  assert.equal(value.props.style.textAlign, 'right')
+  assert.equal(value.props.style.minWidth, 0)
+  assert.equal(value.props.style.maxWidth, '100%')
+  assert.equal(value.props.style.overflowWrap, 'anywhere')
+  assert.match(html, /Last turn.*Partial.*\$6[.]73427760 \/ ¥48[.]123456789/)
 })
