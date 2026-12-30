@@ -32,11 +32,12 @@ export function estimateTurn(calls, config = {}) {
     const key = JSON.stringify([provider, model, call.endpointId, period, source, rate])
     if (!buckets.has(key)) {
       const group = { provider, model, period, source, multiplier, currency: rate.currency ?? 'CNY',
-        cacheUnavailable: false, rows: [], totalCost: null }
+        callCount: 0, cacheUnavailable: false, rows: [], totalCost: null }
       if (rate.version) group.version = rate.version
       buckets.set(key, { group, rate, counts: new Map(), incomplete: !quote })
     }
     const bucket = buckets.get(key)
+    bucket.group.callCount++
     bucket.group.cacheUnavailable ||= !valid(usage.cacheReadTokens)
     // DSH reports disjoint input/read/write; reasoning is already in output.
     const counts = new Map()
@@ -63,12 +64,10 @@ export function estimateTurn(calls, config = {}) {
   }
 
   const groups = []
-  const currencies = new Set()
-  let known = 0n
-  let priced = false
+  const currencies = new Map()
   for (const { group, rate, counts, incomplete } of buckets.values()) {
     groups.push(group)
-    if (group.source !== 'unknown') currencies.add(group.currency)
+    let priced = false
     const factor = fixed(group.multiplier)
     let subtotal = 0n
     let missing = incomplete
@@ -91,12 +90,27 @@ export function estimateTurn(calls, config = {}) {
     }
     if (!missing) {
       group.totalCost = format(subtotal)
+      const hit = fixed(rate.cacheHitInputPerMillion)
+      const miss = fixed(rate.cacheMissInputPerMillion)
+      if (!group.cacheUnavailable && hit != null && miss != null && miss >= hit && factor != null) {
+        group.cacheSavings = format((miss - hit) * factor * BigInt(counts.get('hit')))
+      }
       priced = true
     }
-    known += subtotal
+    if (group.source === 'unknown') continue
+    const sum = currencies.get(group.currency) ?? { known: 0n, priced: false, missing: false }
+    sum.known += subtotal
+    sum.priced ||= priced
+    sum.missing ||= missing
+    currencies.set(group.currency, sum)
   }
-  const currency = currencies.size === 1 ? [...currencies][0] : null
-  const knownCost = currency && priced ? format(known) : null
+  const currencyTotals = Array.from(currencies, ([currency, sum]) => {
+    const knownCost = sum.priced ? format(sum.known) : null
+    return { currency, knownCost, totalCost: sum.missing ? null : knownCost }
+  })
+  const single = currencyTotals.length === 1 ? currencyTotals[0] : null
+  const currency = single?.currency ?? null
+  const knownCost = single?.knownCost ?? null
   const partial = !currency || groups.some(g => g.totalCost == null)
-  return { groups, totalCost: partial ? null : knownCost, partial, knownCost, currency, totalTokens }
+  return { groups, totalCost: partial ? null : knownCost, partial, knownCost, currency, currencyTotals, totalTokens }
 }

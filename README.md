@@ -6,13 +6,15 @@ Per-turn cost estimates for DeepSeek Harness Web. Reads provider-reported usage;
 
 ## 使用
 
-在 DSH Web（以 0.3.0-rc.4 为基线）的插件管理中安装本仓库或 Releases 的固定版本 `.tgz`，启用后刷新页面。无需 API Key。每轮结束后在回复末尾展开费用卡片，输入框下方可查看最近一轮。提供原生 `conversation.chat.turnCost` 插槽的客户端将其嵌在详细模式的 Token 面板内；标准客户端使用独立的轮尾和输入框扩展位。无需修改 DSH 安装目录。
+在 DSH Web（基线 0.3.0-rc.4）中安装插件并刷新。点击消息操作栏的数据库图标查看费用；缺少消息关联时通过轮尾入口查看。按 Esc 或点击外部可关闭。不改变内置 Token 统计。
 
 仅作本地估算，不读取余额、不拦截请求、不向外部发送数据，不代表账单、订阅额度或服务商最终扣款。插件读取会话结算事件，按次使用 DSH 已归一化的用量；独立子会话各自统计。缺失用量、无法识别模型或未知价格不会显示虚假的零价。
 
 ## 单价和时间
 
-默认参考价仅对 `deepseek-official` 下的 `deepseek-flash`、`deepseek-v4-flash`、`deepseek-v4-flash-vision-exp`、`deepseek-v4.1-flash` 生效，自 2026-09-10 12:00（北京时间）起按缓存命中、未命中、输出分别 0.04 / 2 / 8 元每百万 tokens 估算。模型别名和实际价格由供应商决定，使用前请核对。周一至周五 09:00–12:00、14:00–18:00（左闭右开）为高峰，其余半价。节假日用 `holidays` 指定，不联网同步日历。参考了 [dsh-credits](https://github.com/AnLifeX/dsh-credits) 的分时参考价。
+**GPT / Codex**：按 [OpenAI API 标准文本价格](https://developers.openai.com/api/docs/pricing/) 的 2026-12-30 快照估算，支持 `codex`、`deck-codex`、`openai`、`openai-codex` 和 `openai-official` 下的[已收录模型](src/openai.js)。这是等值估算，不是订阅费用、余额或实扣。GPT-6.3 Astra 每百万缓存命中、未命中、输出分别为 $0.40 / $8 / $40；单次请求输入（含缓存）超过 272,000 时，整次请求对应 $0.80 / $16 / $60。不同币种不相加，不假定优先、批量或其他折扣。缓存写入的保留时长未知时不猜单价。GPT 历史按此参考快照回算，并非历史账单。
+
+**DeepSeek** 参考价仅对 `deepseek-official` 下的 `deepseek-flash`、`deepseek-v4-flash`、`deepseek-v4-flash-vision-exp`、`deepseek-v4.1-flash` 生效，自 2026-09-10 12:00（北京时间）起按缓存命中、未命中、输出分别 0.04 / 2 / 8 元每百万 tokens 估算。模型别名和实际价格由供应商决定，使用前请核对。周一至周五 09:00–12:00、14:00–18:00（左闭右开）为高峰，其余半价。节假日用 `holidays` 指定，不联网同步日历。参考了 [dsh-credits](https://github.com/AnLifeX/dsh-credits) 的分时参考价。
 
 在插件配置 `pricingJson` 中填写一个 JSON 对象（默认 `{}`）。精确的 provider + modelId 自定义价格优先；可用 `endpointId` 限定有明确端点标识的记录。不要填密钥、URL 或账号。示例数值仅用于说明：
 

@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Turn Cost",
-    "description": "Open Turn Cost below a reply or in the native token usage panel when supported. Estimates use final DSH usage locally, not billing records. Set models and timePolicies in pricingJson (default {}). No extra model calls or data transfers. Disabling removes estimates.",
+    "description": "Click the cost icon below a reply. GPT and Codex estimates use public API rates in USD. Estimates use final DSH usage locally, not billing records. Set models and timePolicies in pricingJson (default {}). No extra model calls or data transfers. Disabling removes estimates.",
     "detail": "docs/DETAIL.md"
   }
 }

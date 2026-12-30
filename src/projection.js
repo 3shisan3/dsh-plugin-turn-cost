@@ -4,6 +4,8 @@ export function createProjection(estimateTurn, config = {}) {
   function summarize(turn, calls) {
     const { usage, contextWindow } = calls.at(-1)
     const result = { turn: Number(turn), ...estimateTurn(calls, config) }
+    const messageId = calls.findLast(call => call.messageId != null)?.messageId
+    if (messageId != null) result.messageId = messageId
     // Historical estimate: contextPressure prompt sample, plus output; public API lacks replay-time surface deltas.
     if (Number.isFinite(usage?.inputTokens) && Number.isFinite(usage.outputTokens)) {
       result.contextTokens = usage.inputTokens + usage.outputTokens + (usage.cacheReadTokens ?? 0) + (usage.cacheWriteTokens ?? 0)
@@ -49,9 +51,10 @@ export function createProjection(estimateTurn, config = {}) {
     const route = actual?.provider && actual.model ? actual : message ? data.message?.source : undefined
     const active = same ? state.active : { turn, step }
     const call = { actual: !!actual, provider: route?.provider, model: route?.model, endpointId: route?.endpointId,
+      ...(message && data.message?.id != null ? { messageId: data.message.id } : {}),
       startedAt: actual?.startedAt ?? active.time, contextWindow: actual ? actual.contextWindow : state.window, usage }
     const next = [...(replace ? calls.slice(0, -1) : calls), call]
     return { ...state, pending: { turn, calls: next }, active, sampled: true }
   }
-  return { key: 'turnCost', stateVersion: 2, init: () => ({ turns: {} }), apply, wire: { view } }
+  return { key: 'turnCost', stateVersion: 3, init: () => ({ turns: {} }), apply, wire: { view } }
 }

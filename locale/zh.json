@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "本轮消耗额度",
-    "description": "在回复末尾展开本轮消耗额度；支持原生集成时，在 Token 用量中查看。根据 DSH 最终用量在本地估算，非实际账单。pricingJson 可设置 models 和 timePolicies，默认 {}。不新增模型请求，不外发数据。停用后不再显示估算。",
+    "description": "点击回复末尾的额度图标查看纵向费用明细。GPT / Codex 按公开 API 美元价估算，DeepSeek 按配置的人民币参考价估算。根据 DSH 最终用量在本地估算，非实际账单。pricingJson 可设置 models 和 timePolicies，默认 {}。不新增模型请求，不外发数据。停用后不再显示估算。",
     "detail": "docs/DETAIL.zh.md"
   }
 }

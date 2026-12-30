@@ -1,3 +1,5 @@
+import { openAIQuote } from './openai.js'
+
 const flash = new Set(['deepseek-v4.1-flash', 'deepseek-flash', 'deepseek-v4-flash', 'deepseek-v4-flash-vision-exp'])
 const reference = {
   currency: 'CNY', version: '2026-09-10', timePolicy: 'deepseek',
@@ -37,7 +39,8 @@ function schedule(name, policies, at) {
   return peak ? { period: 'peak', multiplier: '1' } : { period: 'offPeak', multiplier: String(offPeakMultiplier) }
 }
 
-export function lookup({ provider, model, endpointId, startedAt }, { models = [], timePolicies = {} }) {
+export function lookup(call, { models = [], timePolicies = {} }) {
+  const { provider, model, endpointId, startedAt } = call
   if (!provider || !model) return null
   const matches = models.filter(m => m?.provider === provider && m.modelId === model
     && (!m.endpointId || m.endpointId === endpointId) && active(m, startedAt))
@@ -45,6 +48,7 @@ export function lookup({ provider, model, endpointId, startedAt }, { models = []
   const candidates = specific.length ? specific : matches
   let rate = candidates[0]
   if (candidates.length > 1) return null
+  if (!rate && model.startsWith('gpt-')) return openAIQuote(call)
   if (!rate && (!endpointId || endpointId === 'deepseek-official') && provider === 'deepseek-official' && flash.has(model) && Number.isFinite(startedAt)
     && startedAt >= Date.parse('2026-09-10T12:00:00+08:00')) rate = reference
   if (!rate || !['CNY', 'USD'].includes(rate.currency)) return null
