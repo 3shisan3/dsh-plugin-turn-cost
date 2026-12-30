@@ -6,13 +6,29 @@ Per-turn cost estimates for DeepSeek Harness Web. Reads provider-reported usage;
 
 ## 使用
 
-在 DSH Web（以 0.3.0-rc.4 为基线）的插件管理中安装本仓库或 Releases 的固定版本 `.tgz`，启用后刷新页面。无需 API Key。每轮结束后在回复末尾展开费用卡片，输入框下方可查看最近一轮。提供原生 `conversation.chat.turnCost` 插槽的客户端将其嵌在详细模式的 Token 面板内；标准客户端使用独立的轮尾和输入框扩展位。无需修改 DSH 安装目录。
+在 DSH Web（基线 0.3.0-rc.4）中安装插件并刷新。点击消息操作栏的数据库图标查看费用；缺少消息关联时通过轮尾入口查看。按 Esc 或点击外部可关闭。不改变内置 Token 统计。
+
+增强版 DSH 中，费用按钮优先注册到 `conversation.chat.trailing-actions`，位于时间前最右侧（分支与用量之后、时钟之前）；该槽不可用时退回 `conversation.chat.assistant-actions`（位置靠后，在复制操作之后）。子智能体悬浮窗的 `subagent.catalog.metric` 槽按子会话独立估价，只读取该子会话的用量，不合并父会话合计。这些入口仅在 DSH 提供对应槽位时显示；老版 DSH 缺少这些能力时不注册入口，也不改变 DSH 的基础行为。
+
+CodeBuddy（`codebuddy`、`codebuddy_intl`）上报的积分与 API 参考费用分开显示，不混算、不互相替代。缺失、部分已知（partial）或未结算（unsettled）的积分显示为“积分未知”或“部分已知”，不会被当作免费或 0 积分；只有官方上报已结算且状态为已知时才显示具体积分（含 0 积分）。API 等值仍按本插件价格表独立估算。旧会话中缺失的上报记录不会自动回填。
 
 仅作本地估算，不读取余额、不拦截请求、不向外部发送数据，不代表账单、订阅额度或服务商最终扣款。插件读取会话结算事件，按次使用 DSH 已归一化的用量；独立子会话各自统计。缺失用量、无法识别模型或未知价格不会显示虚假的零价。
 
+## Usage
+
+Install the plugin in DSH Web (baseline 0.3.0-rc.4) and refresh. Click the database icon in the message action bar to view costs; use the turn-tail entry when a message association is unavailable. Press Esc or click outside to close. Built-in token statistics are unchanged.
+
+On enhanced DSH builds, the cost button registers to `conversation.chat.trailing-actions` first, at the far right before the clock (after branch and usage); when that slot is unavailable it falls back to `conversation.chat.assistant-actions`, which sits further back after copy. The sub-agent floating window's `subagent.catalog.metric` slot estimates each child session independently from that child's own usage, without merging the parent total. These entries appear only when the installed DSH provides the slots; older DSH versions without them keep their base behavior and receive no extra UI.
+
+CodeBuddy (`codebuddy`, `codebuddy_intl`) reported credits are shown separately from API reference costs; the two are never combined or substituted. Missing, partial, or unsettled credits are labeled as unknown or partial and are never treated as free or zero credits; a numeric credit value (including 0) appears only when the provider reports it as known and settled. API equivalent costs remain an independent estimate from this plugin's price table. Old sessions with no recorded report are not backfilled automatically.
+
+Local estimates only: no balance API, request interception, or outbound data, and not a bill, subscription quota, or final provider charge. The plugin reads session settlement events and uses DSH-normalized usage per call; independent child sessions are counted separately. Missing usage, unrecognized models, or unknown prices never produce a fake zero price.
+
 ## 单价和时间
 
-默认参考价仅对 `deepseek-official` 下的 `deepseek-flash`、`deepseek-v4-flash`、`deepseek-v4-flash-vision-exp`、`deepseek-v4.1-flash` 生效，自 2026-09-10 12:00（北京时间）起按缓存命中、未命中、输出分别 0.04 / 2 / 8 元每百万 tokens 估算。模型别名和实际价格由供应商决定，使用前请核对。周一至周五 09:00–12:00、14:00–18:00（左闭右开）为高峰，其余半价。节假日用 `holidays` 指定，不联网同步日历。参考了 [dsh-credits](https://github.com/AnLifeX/dsh-credits) 的分时参考价。
+**GPT / Codex**：按 [OpenAI API 标准文本价格](https://developers.openai.com/api/docs/pricing/) 的 2026-12-30 快照估算，支持 `codex`、`deck-codex`、`openai`、`openai-codex` 和 `openai-official` 下的[已收录模型](src/openai.js)。这是等值估算，不是订阅费用、余额或实扣。GPT-6.3 Astra 每百万缓存命中、未命中、输出分别为 $0.40 / $8 / $40；单次请求输入（含缓存）超过 272,000 时，整次请求对应 $0.80 / $16 / $60。不同币种不相加，不假定优先、批量或其他折扣。缓存写入的保留时长未知时不猜单价。GPT 历史按此参考快照回算，并非历史账单。
+
+**DeepSeek** 参考价仅对 `deepseek-official` 下的 `deepseek-flash`、`deepseek-v4-flash`、`deepseek-v4-flash-vision-exp`、`deepseek-v4.1-flash` 生效，自 2026-09-10 12:00（北京时间）起按缓存命中、未命中、输出分别 0.04 / 2 / 8 元每百万 tokens 估算。模型别名和实际价格由供应商决定，使用前请核对。周一至周五 09:00–12:00、14:00–18:00（左闭右开）为高峰，其余半价。节假日用 `holidays` 指定，不联网同步日历。参考了 [dsh-credits](https://github.com/AnLifeX/dsh-credits) 的分时参考价。
 
 在插件配置 `pricingJson` 中填写一个 JSON 对象（默认 `{}`）。精确的 provider + modelId 自定义价格优先；可用 `endpointId` 限定有明确端点标识的记录。不要填密钥、URL 或账号。示例数值仅用于说明：
 

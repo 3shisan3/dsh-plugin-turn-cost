@@ -2,9 +2,12 @@
 window.__ModuleLoader__.load({
   id: 'dsh-plugin-turn-cost',
   factory(require) {
-    const { createElement: h } = require('react')
+    const { createElement: h, useRef, useState, useLayoutEffect, Fragment } = require('react')
     const en = {
-      estimate: 'Estimated cost', latest: 'Last turn', total: 'Total', partial: 'Partial', unknown: 'Unknown',
+      incomplete: 'Reported 0 credits (incomplete)', reported: 'Officially reported', credits: 'credits', missing: 'Credits unknown', scope: 'This turn', child: 'Child session', equivalent: 'API equivalent',
+      unpublished: 'Unpublished', title: 'Turn cost', badge: 'Estimate', calls: 'calls', saved: 'Cache savings', usage: 'Usage',
+      idle: 'Schedule flexible tasks off-peak.', api: 'API reference only, not a subscription charge.',
+      estimate: 'Estimated cost', latest: 'Last turn', total: 'Total', partial: 'Partial', unknown: 'Price unavailable',
       hit: 'Cache hit', miss: 'Cache miss', output: 'Output', write: 'Cache write', input: 'Input',
       peak: 'Peak', offPeak: 'Off-peak', flat: 'Flat rate', half: 'Half price', free: 'Free',
       rate: 'Per million', amount: 'Cost', kind: 'Type', context: 'Estimated context', tokens: 'Tokens',
@@ -12,10 +15,13 @@ window.__ModuleLoader__.load({
       reference: 'Reference', custom: 'Custom', provider: 'Provider', note: 'Estimate only. Your provider determines actual charges.',
     }
     const zh = {
-      estimate: '本轮估算', latest: '最近一轮', total: '合计', partial: '部分已知', unknown: '未知',
+      incomplete: '已上报0积分(不完整)', reported: '官方上报', credits: '积分', missing: '积分未知', scope: '本轮', child: '子会话', equivalent: 'API 等值',
+      unpublished: '未公布', title: '本轮消耗额度', badge: '估算', calls: '次调用', saved: '缓存节省', usage: '用量',
+      idle: '非紧急任务可安排在空闲时段。', api: 'API 参考价，不代表订阅扣费。',
+      estimate: '本轮估算', latest: '最近一轮', total: '合计', partial: '部分已知', unknown: '价格未收录',
       hit: '缓存命中', miss: '未命中', output: '输出', write: '缓存写入', input: '输入',
-      peak: '高峰', offPeak: '低谷', flat: '固定价', half: '半价', free: '免费',
-      rate: '单价/百万', amount: '金额', kind: '类型', context: '上下文估算', tokens: 'Tokens',
+      peak: '高峰', offPeak: '空闲', flat: '固定价', half: '半价', free: '免费',
+      rate: '单价 / 百万 tokens', amount: '金额', kind: '类型', context: '上下文估算', tokens: 'Tokens',
       split: '缺少缓存拆分，输入按未命中价估算。',
       reference: '参考价', custom: '自定义', provider: '供应商价', note: '仅供估算，实际扣费以供应商账单为准。',
     }
@@ -29,56 +35,201 @@ window.__ModuleLoader__.load({
     }
     const money = (value, currency, t) => value == null || !currency ? t('unknown') : (currency === 'USD' ? '$' : '¥') + amount(value)
 
-    function group(g, key, t) {
-      const discount = Number(g.multiplier) === 0.5 ? t('half') : Number(g.multiplier) === 1 ? '' : '×' + g.multiplier
-      const cell = (tag, value, i) => h(tag, { key: i, style: { textAlign: i ? 'end' : 'start', padding: 2 } }, value)
-      return h('section', { key, style: { background: tint, borderRadius: 8, padding: 8 } },
-        h('strong', null, [g.provider, g.model].filter(Boolean).join(' / ') || t('unknown')),
-        h('div', null, [t(g.period), discount, t(g.source), g.version, g.currency].filter(Boolean).join(' · ')),
-        h('table', { style: { width: '100%', tableLayout: 'fixed', font: 'inherit', color: 'inherit' } },
-          h('thead', null, h('tr', null, ['kind', 'tokens', 'rate', 'amount'].map((k, i) => cell('th', t(k), i)))),
-          h('tbody', null, g.rows.map(r => h('tr', { key: r.kind },
-            [t(g.cacheUnavailable && r.kind === 'miss' ? 'input' : r.kind), r.tokens, r.unitPrice ?? '—', amount(r.amount)]
-              .map((v, i) => cell('td', v, i)))))),
-        h('strong', null, t('total'), ' ', money(g.totalCost, g.currency, t)),
+    const line = '1px solid color-mix(in srgb, currentColor 12%, transparent)'
+    const flex = { display: 'flex', alignItems: 'center', gap: 6, justifyContent: 'space-between' }
+    const muted = { opacity: 0.72 }
+    function row(label, value) {
+      return h('div', { style: flex }, h('span', { style: muted }, label), h('span', null, value))
+    }
+    function group(g, key, t, multi) {
+      const cost = value => money(value, g.currency, t)
+      const discount = Number(g.multiplier) === 0.5 ? t('half') : g.multiplier != null && Number(g.multiplier) !== 1 ? '×' + g.multiplier : ''
+      const model = [g.model, g.callCount && `${g.callCount} ${t('calls')}`, multi && cost(g.totalCost)].filter(Boolean).join(' · ')
+      return h(multi ? 'details' : 'section', { key, style: { borderTop: line, paddingTop: 8 } },
+        h(multi ? 'summary' : 'strong', { style: { cursor: multi ? 'pointer' : undefined, fontSize: 13 } }, model || t('unknown')),
+        h('div', { style: muted }, [g.provider, g.currency, g.source && t(g.source), g.version].filter(Boolean).join(' · ')),
+        g.totalCost == null ? h('strong', null, t('unknown')) : h('div', null,
+          [g.period && t(g.period), discount, g.period === 'peak' && t('idle')].filter(Boolean).join(' · ')),
+        g.rows.map(r => h('section', { key: r.kind, style: { marginTop: 8, borderLeft: '2px solid #7195ea', paddingLeft: 10 } },
+          h('b', null, t(g.cacheUnavailable && r.kind === 'miss' ? 'input' : r.kind)),
+          r.unitPrice == null ? row(t('rate'), t(g.version ? 'unpublished' : 'unknown')) : row(t('rate'), (g.currency === 'USD' ? '$' : '¥') + r.unitPrice),
+          row(t('usage'), r.tokens), r.amount != null && row(t('amount'), cost(r.amount)))),
+        g.cacheSavings != null && row(t('saved'), cost(g.cacheSavings)),
         g.cacheUnavailable && h('div', null, t('split')))
     }
 
-    function card({ useProjection, turn, placement, nativeUsage, t }) {
+    function Popover({ label, latest, body }) {
+      const anchor = useRef(null), panel = useRef(null)
+      const [open, setOpen] = useState(false)
+      useLayoutEffect(() => {
+        if (!open) return
+        const button = anchor.current, box = panel.current
+        // Browser top layer escapes virtual-list transforms without react-dom.
+        if (box.showPopover) {
+          box.setAttribute('popover', 'manual')
+          box.showPopover()
+        }
+        function place() {
+          const rect = button.getBoundingClientRect()
+          const above = rect.top - 16, below = window.innerHeight - rect.bottom - 16
+          const up = above >= box.scrollHeight + 2 || above >= below
+          box.style.maxHeight = Math.max(0, up ? above : below) + 'px'
+          box.style.top = (up ? rect.top - box.offsetHeight - 8 : rect.bottom + 8) + 'px'
+          box.style.left = Math.max(8, Math.min(rect.left, window.innerWidth - box.offsetWidth - 8)) + 'px'
+        }
+        function dismiss(e) {
+          if (e.type === 'keydown') {
+            if (e.key !== 'Escape') return
+            button.focus({ preventScroll: true })
+          } else if (box.contains(e.target) || button.contains(e.target)) return
+          setOpen(false)
+        }
+        place()
+        const observer = new ResizeObserver(place)
+        observer.observe(box)
+        const listeners = { scroll: place, resize: place, pointerdown: dismiss, keydown: dismiss, toggle: place }
+        for (const [type, fn] of Object.entries(listeners)) window.addEventListener(type, fn, true)
+        return () => {
+          observer.disconnect()
+          for (const [type, fn] of Object.entries(listeners)) window.removeEventListener(type, fn, true)
+          box.hidePopover?.()
+        }
+      }, [open])
+      return h(Fragment, null,
+        h('button', { type: 'button', title: label, ref: anchor, 'aria-label': label, 'aria-expanded': open,
+          'aria-haspopup': 'dialog', 'data-turn-cost': latest ? 'latest' : 'turn',
+          onClick: e => { e.stopPropagation(); setOpen(!open) },
+          style: { ...base, display: 'inline-flex', alignItems: 'center', gap: 4, cursor: 'pointer', border: 0,
+            padding: 4, borderRadius: 6, background: open ? tint : 'transparent' } },
+          h('svg', { width: 16, height: 16, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 1.8, 'aria-hidden': true },
+            h('ellipse', { cx: 12, cy: 5, rx: 8, ry: 3 }),
+            h('path', { d: 'M4 5v14a8 3 0 0 0 16 0V5M4 12a8 3 0 0 0 16 0' })), latest && label),
+        open && h('div', { role: 'dialog', 'aria-label': label, 'data-turn-cost-panel': '', ref: panel,
+          onClick: e => e.stopPropagation(), style: { ...base, position: 'fixed', inset: 'auto', margin: 0, zIndex: 10000,
+            width: 320, maxWidth: 'calc(100vw - 16px)', boxSizing: 'border-box', overflow: 'auto', overscrollBehavior: 'contain',
+            borderRadius: 14, border: line, padding: 14, background: 'var(--dsw-alias-bg-module-platform, Canvas)',
+            color: 'var(--dsw-alias-label-primary, CanvasText)', boxShadow: '0 6px 28px #0002' } }, body()))
+    }
+
+    const indexes = new WeakMap()
+    function byMessage(turns, id) {
+      if (!turns || id == null) return
+      if (!indexes.has(turns)) {
+        const index = new Map()
+        for (const item of Object.values(turns)) {
+          if (item.messageId != null) index.set(item.messageId, index.has(item.messageId) ? null : item)
+        }
+        indexes.set(turns, index)
+      }
+      return indexes.get(turns).get(id)
+    }
+
+    function creditLabel(billing, t, child) {
+      if (!['codebuddy', 'codebuddy_intl'].includes(billing?.provider)) return ''
+      const { credits, creditStatus, settled } = billing
+      const valid = typeof credits === 'string' && /^(0|[1-9][0-9]*)([.][0-9]+)?$/.test(credits)
+      const known = creditStatus === 'known' && settled === true
+      const zero = valid && !/[1-9]/.test(credits)
+      const prefix = [t(child ? 'child' : 'scope'), t('reported')]
+      if (zero && creditStatus === 'partial') return [prefix[0], t('incomplete')].join(' ')
+      if (valid && known && zero) prefix.reverse()
+      if (!valid || (!known && (zero || creditStatus !== 'partial' && creditStatus !== 'known'))) return [...prefix, t('missing')].join(' ')
+      return [...prefix, !known && t('partial'), zero ? '0' : credits, t('credits')].filter(Boolean).join(' ')
+    }
+
+    function metric({ childId, external, childProjectionValues, parentProjectionValues, t }) {
+      const data = external ? parentProjectionValues?.turnCost?.children?.[childId] : childProjectionValues?.turnCost?.summary
+      return display(data, 'child', t)
+    }
+
+    function card({ useProjection, turn, placement, messageId, actions, t }) {
       const view = useProjection('turnCost')
       const latest = placement === 'latest'
-      const data = view?.turns?.[latest ? view.latest : turn?.turn ?? turn]
-      if (!data?.groups?.length || nativeUsage) return null
-      const cost = money(data.partial ? data.knownCost : data.totalCost, data.currency, t)
-      const free = !data.partial && data.totalTokens > 0 && /^0([.]0+)?$/.test(data.totalCost)
-      const label = [t(latest ? 'latest' : 'estimate'), data.partial && t('partial'), free && t('free'), cost].filter(Boolean).join(' ')
-      if (placement === 'summary') return h('span', { style: base }, label)
+      const data = placement === 'action' ? byMessage(view?.turns, messageId)
+        : view?.turns?.[latest ? view.latest : turn?.turn ?? turn]
+      if (data && actions && byMessage(view.turns, data.messageId) === data) return null
+      return display(data, placement, t)
+    }
+
+    function display(data, placement, t) {
+      const latest = placement === 'latest'
+      const child = placement === 'child'
+      const credits = creditLabel(data?.platformBilling, t, child)
+      const groups = data?.groups ?? []
+      if (!groups.length && !credits) return null
+      const totals = data.currencyTotals?.length ? data.currencyTotals : [data]
+      const cost = totals.map(c => money(data.partial ? c.knownCost : c.totalCost, c.currency, t)).join(' / ')
+      const partial = data.partial && totals.some(c => c.knownCost != null) && (totals.length === 1 || groups.some(g => g.totalCost == null))
+      const free = !credits && !child && !data.partial && data.totalTokens > 0 && /^0([.]0+)?$/.test(data.totalCost)
+      const api = groups.length ? [t('equivalent'), partial && t('partial'), cost].filter(Boolean).join(' ') : ''
+      const label = credits || child ? [credits || t('child'), api].filter(Boolean).join(' · ')
+        : [t(latest ? 'latest' : 'estimate'), partial && t('partial'), free && t('free'), cost].filter(Boolean).join(' ')
+      if (child || placement === 'summary') return h('span', { style: base }, label)
       const { contextTokens: used, contextWindow: max } = data
-      const body = h('div', { style: { ...base, display: 'grid', gridTemplateColumns: 'minmax(0,1fr)', gap: 6,
-        maxHeight: '45vh', overflow: 'auto', textAlign: 'start', paddingBlock: 6 } },
-        h('strong', null, label, placement === 'detail' ? '' : ` · ${data.totalTokens} ${t('tokens')}`),
-        data.groups.map((g, i) => group(g, i, t)),
-        used != null && max > 0 && h('div', null, t('context'), ' ', used, ' / ', max, ' · ', (100 * used / max).toFixed(1), '%',
-          h('progress', { value: used, max, 'aria-label': t('context'), style: { width: '100%', height: 6 } })),
-        h('div', null, t('note')))
-      return placement === 'detail' ? body : h('details', { style: base },
-        h('summary', { style: { cursor: 'pointer', padding: '2px 6px' } }, label), body)
+      const percent = used != null && max > 0 ? (100 * used / max).toFixed(1) + '%' : null
+      const detail = placement === 'detail'
+      const body = () => h('div', { style: { ...base, display: 'grid', gap: 8, textAlign: 'start',
+        maxHeight: detail ? '45vh' : undefined, overflow: detail ? 'auto' : undefined } },
+        credits && h('strong', null, credits),
+        groups.length > 0 && h('div', { style: { ...flex, flexWrap: 'wrap' } },
+          h('strong', { style: { fontSize: 14 } }, t(credits ? 'equivalent' : 'title')),
+          h('span', { style: { background: tint, padding: '1px 5px', borderRadius: 6 } }, t('badge')),
+          h('strong', { style: { marginLeft: 'auto', fontSize: 15 } }, partial && t('partial') + ' ', free && t('free') + ' ', cost)),
+        groups.map((g, i) => group(g, i, t, groups.length > 1)),
+        h('div', { style: { ...flex, borderTop: line, paddingTop: 8 } },
+          !detail && data.totalTokens != null && `${data.totalTokens} ${t('tokens')}`,
+          percent && h('span', { title: `${t('context')}: ${used} / ${max} ${t('tokens')}`, style: { ...flex, cursor: 'help' } },
+            h('span', { style: { width: 16, height: 16, borderRadius: '50%', mask: 'radial-gradient(transparent 42%, black 45%)',
+              background: `conic-gradient(#7195ea ${percent}, ${tint} 0)` } }), t('context'), ' ', percent)),
+        groups.length > 0 && h('div', { style: muted }, t(credits || groups.some(g => g.currency === 'USD' || /gpt/i.test(g.model)) ? 'api' : 'note')))
+      return detail ? body() : h(Popover, { label, latest, body })
     }
 
     return {
       inject: ['slots', 'locale'],
       apply(ctx) {
         ctx.effect(() => ctx.locale.register('turnCost', { en, zh }), 'turn cost locale')
-        const mount = (name, component) => ctx.slots.register({ name, locale: 'turnCost', id: 'dsh-plugin-turn-cost' }, component)
-        const tail = 'conversation.chat.turnTail'
-        const dock = 'conversation.composer.dock'
-        const native = 'conversation.chat.turnCost'
-        const add = (name, component) => {
-          if (ctx.slots.spec(name)) ctx.slots.inject(name, () => mount(name, component))
+        const trailing = 'conversation.chat.trailing-actions'
+        const old = 'conversation.chat.assistant-actions'
+        const mount = (name, component) => ctx.slots.register({
+          name, order: name === trailing || name === old ? 100 : 0, locale: 'turnCost', id: 'dsh-plugin-turn-cost',
+        }, component)
+        // inject follows declaration epochs. Defer fallback restoration until teardown finishes.
+        function prefer(primary, first, legacy, second) {
+          let active = false, available = false, remove
+          function restore() {
+            if (available && !active && !remove && ctx.slots.spec(legacy)) remove = mount(legacy, second)
+          }
+          function clear() {
+            remove?.()
+            remove = undefined
+          }
+          ctx.slots.inject(primary, () => {
+            clear()
+            const dispose = mount(primary, first)
+            active = true
+            return () => {
+              active = false
+              dispose()
+              queueMicrotask(restore)
+            }
+          })
+          ctx.slots.inject(legacy, () => {
+            available = true
+            restore()
+            return () => { available = false; clear() }
+          })
         }
-        add(tail, card)
-        if (ctx.slots.spec(native)) add(native, card)
-        else add(dock, props => h(card, { ...props, placement: 'latest' }))
+        const action = props => h(card, { ...props, placement: 'action' })
+        prefer(trailing, action, old, action)
+        prefer('conversation.chat.turnCost', card, 'conversation.composer.dock',
+          props => h(card, { ...props, placement: 'latest' }))
+        ctx.slots.inject('subagent.catalog.metric', () => mount('subagent.catalog.metric', metric))
+        ctx.slots.inject('subagent.activity.metric', () => mount('subagent.activity.metric', metric))
+        const tail = 'conversation.chat.turnTail'
+        ctx.slots.inject(tail, () => mount(tail, props => h(card, {
+          ...props, actions: !!(ctx.slots.spec(trailing) || ctx.slots.spec(old)),
+        })))
       },
     }
   },

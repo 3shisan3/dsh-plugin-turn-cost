@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Turn Cost",
-    "description": "Open Turn Cost below a reply or in the native token usage panel when supported. Estimates use final DSH usage locally, not billing records. Set models and timePolicies in pricingJson (default {}). No extra model calls or data transfers. Disabling removes estimates.",
+    "description": "Click the cost icon at the end of a reply to open the cost breakdown; the button prefers the trailing-actions slot at the far right before the clock and falls back to assistant-actions (after copy) when unavailable. Sub-agent floating windows on enhanced DSH estimate each child session independently. CodeBuddy-reported credits appear separately from API reference costs; missing, partial, or unsettled credits show as unknown or partial and are never treated as free or zero credits. These entries appear only when DSH provides the required slots, leaving older DSH base behavior unchanged. GPT and Codex estimates use public API rates in USD; DeepSeek uses configured CNY reference rates. Estimates use final DSH usage locally, not billing records, and old data is not backfilled. Set models and timePolicies in pricingJson (default {}). No extra model calls or data transfers. Disabling removes estimates.",
     "detail": "docs/DETAIL.md"
   }
 }
