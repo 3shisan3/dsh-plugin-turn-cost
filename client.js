@@ -7,7 +7,7 @@ window.__ModuleLoader__.load({
       incomplete: 'Reported 0 credits (incomplete)', reported: 'Officially reported', credits: 'credits', missing: 'Credits unknown', scope: 'This turn', child: 'Child session', equivalent: 'API equivalent',
       unpublished: 'Unpublished', title: 'Turn cost', badge: 'Estimate', calls: 'calls', saved: 'Cache savings', usage: 'Usage',
       idle: 'Schedule flexible tasks off-peak.', api: 'API reference only, not a subscription charge.',
-      estimate: 'Estimated cost', latest: 'Last turn', total: 'Total', partial: 'Partial', unknown: 'Price unavailable',
+      estimate: 'Estimated cost', latest: 'Last turn', session: 'Session total', total: 'Total', partial: 'Partial', unknown: 'Price unavailable',
       hit: 'Cache hit', miss: 'Cache miss', output: 'Output', write: 'Cache write', input: 'Input',
       peak: 'Peak', offPeak: 'Off-peak', flat: 'Flat rate', half: 'Half price', free: 'Free',
       rate: 'Per million', amount: 'Cost', kind: 'Type', context: 'Estimated context', tokens: 'Tokens',
@@ -18,7 +18,7 @@ window.__ModuleLoader__.load({
       incomplete: '已上报0积分(不完整)', reported: '官方上报', credits: '积分', missing: '积分未知', scope: '本轮', child: '子会话', equivalent: 'API 等值',
       unpublished: '未公布', title: '本轮消耗额度', badge: '估算', calls: '次调用', saved: '缓存节省', usage: '用量',
       idle: '非紧急任务可安排在空闲时段。', api: 'API 参考价，不代表订阅扣费。',
-      estimate: '本轮估算', latest: '最近一轮', total: '合计', partial: '部分已知', unknown: '价格未收录',
+      estimate: '本轮估算', latest: '最近一轮', session: '会话累计', total: '合计', partial: '部分已知', unknown: '价格未收录',
       hit: '缓存命中', miss: '未命中', output: '输出', write: '缓存写入', input: '输入',
       peak: '高峰', offPeak: '空闲', flat: '固定价', half: '半价', free: '免费',
       rate: '单价 / 百万 tokens', amount: '金额', kind: '类型', context: '上下文估算', tokens: 'Tokens',
@@ -141,13 +141,13 @@ window.__ModuleLoader__.load({
       return indexes.get(turns).get(id)
     }
 
-    function creditLabel(billing, t, child) {
+    function creditLabel(billing, t, child, session) {
       if (!['codebuddy', 'codebuddy_intl'].includes(billing?.provider)) return ''
       const { credits, creditStatus, settled } = billing
       const valid = typeof credits === 'string' && /^(0|[1-9][0-9]*)([.][0-9]+)?$/.test(credits)
       const known = creditStatus === 'known' && settled === true
       const zero = valid && !/[1-9]/.test(credits)
-      const prefix = [t(child ? 'child' : 'scope'), t('reported')]
+      const prefix = [t(child ? 'child' : session ? 'session' : 'scope'), t('reported')]
       if (zero && creditStatus === 'partial') return [prefix[0], t('incomplete')].join(' ')
       if (valid && known && zero) prefix.reverse()
       if (!valid || (!known && (zero || creditStatus !== 'partial' && creditStatus !== 'known'))) return [...prefix, t('missing')].join(' ')
@@ -159,19 +159,21 @@ window.__ModuleLoader__.load({
       return display(data, 'child', t)
     }
 
-    function card({ useProjection, turn, placement, messageId, actions, t, footer }) {
+    function card({ useProjection, turn, placement, messageId, actions, t, footer, session }) {
       const view = useProjection('turnCost')
       const latest = placement === 'latest'
+      const total = session || latest
       const data = placement === 'action' ? byMessage(view?.turns, messageId)
-        : view?.turns?.[latest ? view.latest : turn?.turn ?? turn]
+        : total ? view?.summary
+        : view?.turns?.[turn?.turn ?? turn]
       if (data && actions && byMessage(view.turns, data.messageId) === data) return null
-      return display(data, placement, t, footer)
+      return display(data, placement, t, footer, total)
     }
 
-    function display(data, placement, t, footer) {
+    function display(data, placement, t, footer, session = placement === 'latest') {
       const latest = placement === 'latest'
       const child = placement === 'child'
-      const credits = creditLabel(data?.platformBilling, t, child)
+      const credits = creditLabel(data?.platformBilling, t, child, session)
       const groups = data?.groups ?? []
       if (!groups.length && !credits) return null
       const totals = data.currencyTotals?.length ? data.currencyTotals : [data]
@@ -180,9 +182,9 @@ window.__ModuleLoader__.load({
       const free = !credits && !child && !data.partial && data.totalTokens > 0 && /^0([.]0+)?$/.test(data.totalCost)
       const api = groups.length ? [t('equivalent'), partial && t('partial'), cost].filter(Boolean).join(' ') : ''
       const label = credits || child ? [credits || t('child'), api].filter(Boolean).join(' · ')
-        : [t(latest ? 'latest' : 'estimate'), partial && t('partial'), free && t('free'), cost].filter(Boolean).join(' ')
+        : [t(session ? 'session' : 'estimate'), partial && t('partial'), free && t('free'), cost].filter(Boolean).join(' ')
       const footerContent = footer && latest ? {
-        label: credits || t('latest'),
+        label: credits || t('session'),
         note: credits ? '' : [partial && t('partial'), free && t('free')].filter(Boolean).join(' '),
         value: credits ? api : cost,
       } : null
@@ -194,7 +196,7 @@ window.__ModuleLoader__.load({
         maxHeight: detail ? '45vh' : undefined, overflow: detail ? 'auto' : undefined } },
         credits && h('strong', null, credits),
         groups.length > 0 && h('div', { style: { ...flex, flexWrap: 'wrap' } },
-          h('strong', { style: { fontSize: 14 } }, t(credits ? 'equivalent' : 'title')),
+          h('strong', { style: { fontSize: 14 } }, t(credits ? 'equivalent' : session ? 'session' : 'title')),
           h('span', { style: { background: tint, padding: '1px 5px', borderRadius: 6 } }, t('badge')),
           h('strong', { style: { marginLeft: 'auto', fontSize: 15 } }, partial && t('partial') + ' ', free && t('free') + ' ', cost)),
         groups.map((g, i) => group(g, i, t, groups.length > 1)),
@@ -245,7 +247,8 @@ window.__ModuleLoader__.load({
         const action = props => h(card, { ...props, placement: 'action' })
         prefer(trailing, action, old, action)
         prefer('conversation.chat.turnCost',
-          props => h(card, { ...props, footer: props.placement === 'latest' }),
+          props => h(card, { ...props, footer: props.placement === 'latest',
+            session: props.placement === 'latest' }),
           'conversation.composer.dock',
           props => h(card, { ...props, placement: 'latest' }))
         ctx.slots.inject('subagent.catalog.metric', () => mount('subagent.catalog.metric', metric))
