@@ -4,6 +4,12 @@ Per-turn cost estimates for DeepSeek Harness Web. Reads provider-reported usage;
 
 ![Example breakdown](docs/preview.svg)
 
+## 会话费用 / Session cost
+
+在官方 DSH Web 0.4.1-alpha.2 中点击输入框下方的 Token 用量，再展开「会话累计」查看明细。精简模式下点击缓存命中率。插件使用同一份 Token 数据，费用只统计已结束的轮次。未识别到原生用量控件或已有其他替换时，保留独立费用入口。停用插件即可恢复原控件。
+
+Open the Token usage control below the composer, then expand Session total. In compact mode open the cache hit reading. This plugin replaces the stock usage control through the composer dock and reads the original token counts. Costs cover completed turns only. Unsupported or competing controls keep a separate cost entry. No host patch is required.
+
 ## 使用
 
 在 DSH Web（基线 0.3.0-rc.4 / 0.4.1-alpha.2）中安装插件并刷新。点击消息操作栏的数据库图标查看费用；缺少消息关联时通过轮尾入口查看。按 Esc 或点击外部可关闭。不改变内置 Token 统计。

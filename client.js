@@ -4,6 +4,7 @@ window.__ModuleLoader__.load({
   factory(require) {
     const { createElement: h, useRef, useState, useLayoutEffect, Fragment } = require('react')
     const en = {
+      tokenUsage: 'Token usage', read: 'Cache read',
       incomplete: 'Reported 0 credits (incomplete)', reported: 'Officially reported', credits: 'credits', missing: 'Credits unknown', scope: 'This turn', child: 'Child session', equivalent: 'API equivalent',
       unpublished: 'Unpublished', title: 'Turn cost', badge: 'Estimate', calls: 'calls', saved: 'Cache savings', usage: 'Usage',
       idle: 'Schedule flexible tasks off-peak.', api: 'API reference only, not a subscription charge.',
@@ -15,6 +16,7 @@ window.__ModuleLoader__.load({
       reference: 'Reference', custom: 'Custom', provider: 'Provider', note: 'Estimate only. Your provider determines actual charges.',
     }
     const zh = {
+      tokenUsage: 'Token 用量', read: '缓存读取',
       incomplete: '已上报0积分(不完整)', reported: '官方上报', credits: '积分', missing: '积分未知', scope: '本轮', child: '子会话', equivalent: 'API 等值',
       unpublished: '未公布', title: '本轮消耗额度', badge: '估算', calls: '次调用', saved: '缓存节省', usage: '用量',
       idle: '非紧急任务可安排在空闲时段。', api: 'API 参考价，不代表订阅扣费。',
@@ -58,7 +60,7 @@ window.__ModuleLoader__.load({
         g.cacheUnavailable && h('div', null, t('split')))
     }
 
-    function Popover({ label, latest, footer, body }) {
+    function Popover({ label, latest, footer, body, usage }) {
       const anchor = useRef(null), panel = useRef(null)
       const [open, setOpen] = useState(false)
       useLayoutEffect(() => {
@@ -87,7 +89,7 @@ window.__ModuleLoader__.load({
         place()
         const observer = new ResizeObserver(place)
         observer.observe(box)
-        const listeners = { scroll: place, resize: place, pointerdown: dismiss, keydown: dismiss, toggle: place }
+        const listeners = { click: dismiss, scroll: place, resize: place, pointerdown: dismiss, keydown: dismiss, toggle: place }
         for (const [type, fn] of Object.entries(listeners)) window.addEventListener(type, fn, true)
         return () => {
           observer.disconnect()
@@ -95,7 +97,11 @@ window.__ModuleLoader__.load({
           box.hidePopover?.()
         }
       }, [open])
-      const style = footer
+      const style = usage
+        ? { ...base, display: 'inline-flex', alignItems: 'center', gap: 6, lineHeight: '20px',
+            padding: '1px 8px', border: 0, borderRadius: 6, cursor: 'pointer',
+            color: 'var(--dsw-alias-label-tertiary)', background: open ? tint : 'transparent' }
+        : footer
         ? { ...base, display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', flexWrap: 'wrap',
             columnGap: 12, rowGap: 2, width: '100%', boxSizing: 'border-box', marginTop: 10,
             paddingTop: 8, paddingLeft: 0, paddingRight: 0, paddingBottom: 0, border: 0, borderTop: line,
@@ -113,12 +119,16 @@ window.__ModuleLoader__.load({
               color: 'var(--dsw-alias-label-secondary, currentColor)', fontVariantNumeric: 'tabular-nums',
               overflowWrap: 'anywhere' } }, footer.value),
           ]
-        : [h('svg', { width: 16, height: 16, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 1.8, 'aria-hidden': true },
+        : [h('svg', { key: 'icon', style: { flexShrink: 0 }, width: usage ? 14 : 16, height: usage ? 14 : 16, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 1.8, 'aria-hidden': true },
             h('ellipse', { cx: 12, cy: 5, rx: 8, ry: 3 }),
-            h('path', { d: 'M4 5v14a8 3 0 0 0 16 0V5M4 12a8 3 0 0 0 16 0' })), latest && label]
-      return h(Fragment, null,
+            h('path', { d: 'M4 5v14a8 3 0 0 0 16 0V5M4 12a8 3 0 0 0 16 0' })), usage
+            ? h('span', { key: 'label', style: { whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' } }, label)
+            : latest && label]
+      return h(usage ? 'span' : Fragment, usage ? {
+        'data-composer-stat': 'usage', style: { display: 'inline-flex', minWidth: 0 },
+      } : null,
         h('button', { type: 'button', title: label, ref: anchor, 'aria-label': label, 'aria-expanded': open,
-          'aria-haspopup': 'dialog', 'data-turn-cost': latest ? 'latest' : 'turn',
+          'aria-haspopup': 'dialog', 'data-turn-cost': usage ? 'usage' : latest ? 'latest' : 'turn',
           onClick: e => { e.stopPropagation(); setOpen(!open) },
           style }, content),
         open && h('div', { role: 'dialog', 'aria-label': label, 'data-turn-cost-panel': '', ref: panel,
@@ -126,6 +136,78 @@ window.__ModuleLoader__.load({
             width: 320, maxWidth: 'calc(100vw - 16px)', boxSizing: 'border-box', overflow: 'auto', overscrollBehavior: 'contain',
             borderRadius: 14, border: line, padding: 14, background: 'var(--dsw-alias-bg-module-platform, Canvas)',
             color: 'var(--dsw-alias-label-primary, CanvasText)', boxShadow: '0 6px 28px #0002' } }, body()))
+    }
+
+
+    const dock = 'conversation.composer.dock'
+    function compactCount(n) {
+      const unit = n >= 1e6 ? 1e6 : n >= 1e3 ? 1e3 : 1
+      const scaled = n / unit
+      const value = scaled >= 100 ? Math.round(scaled) : Math.round(scaled * 10) / 10
+      return value + (unit === 1e6 ? 'M' : unit === 1e3 ? 'K' : '')
+    }
+
+    function usageStats(data) {
+      if (!data) return
+      const { uncachedInputTokens: input, cacheReadTokens: read, cacheWriteTokens: write, outputTokens: output } = data
+      const prompt = input + read + write, total = prompt + output
+      if (!total || ![input, read, write, output, total].every(n => Number.isSafeInteger(n) && n >= 0)) return
+      let hit = null
+      if (prompt) {
+        // Retain enough precision to distinguish a partial hit from a full one.
+        let scale = 1n
+        const denominator = BigInt(prompt)
+        for (;;) {
+          const units = (200n * BigInt(read) * scale + denominator) / (2n * denominator)
+          if (read === prompt || units < 100n * scale) {
+            const digits = String(units).padStart(String(scale).length, '0')
+            const at = digits.length - String(scale).length + 1
+            hit = (scale === 1n ? digits : digits.slice(0, at) + '.' + digits.slice(at)) + '%'
+            break
+          }
+          scale *= 10n
+        }
+      }
+      return { input, read, write, output, total, hit }
+    }
+
+    function Usage({ useProjection, usePerformanceUsage, t, sessionId }) {
+      const usage = usageStats(useProjection('tokenUsage'))
+      const summary = useProjection('turnCost')?.summary
+      const compact = usePerformanceUsage?.(mode => mode) === 'compact'
+      if (!usage) return display(summary, 'latest', t)
+      const { input, read, write, output, total, hit } = usage
+      const label = [(!compact || !hit) && compactCount(total) + ' tok', hit && t('hit') + ' ' + hit].filter(Boolean).join(' · ')
+      const exact = n => n.toLocaleString('en-US') + ' tok'
+      const body = () => h('div', { style: { display: 'grid', gap: 6 }, 'data-session-stats-usage': '' },
+        h('strong', { style: { ...flex, fontSize: 14, paddingBottom: 8, borderBottom: line } },
+          t('tokenUsage'), h('span', null, exact(total))),
+        hit && row(t('hit'), hit),
+        row(t('input'), exact(input)), row(t('read'), exact(read)),
+        write > 0 && row(t('write'), exact(write)), row(t('output'), exact(output)),
+        display(summary, 'inline', t, true, true))
+      return h(Popover, { key: sessionId, label, usage: true, body })
+    }
+
+    // Follow the lifetime of the stock usage control. Never displace a third-party replacement.
+    function installUsage(slots, fallback) {
+      if (!slots.entries || !slots.subscribe) return fallback()
+      let previous, dispose
+      function sync() {
+        const entries = slots.entries(dock).filter(e => e.options.id === 'usage' && e.component !== Usage)
+        const entry = entries.length === 1 ? entries[0] : null
+        const stock = entry && entry.options.order === 1 && (entry.options.priority ?? 0) === 0 &&
+          entry.module === '@deepseek-ai/dsh-client-ui-chat' && !entry.children && !entry.store ? entry : null
+        if (stock === previous) return
+        previous = stock
+        dispose?.()
+        dispose = stock ? slots.register({
+          name: dock, id: 'usage', order: 1, priority: -1, locale: 'turnCost', inject: stock.inject,
+        }, Usage) : fallback()
+      }
+      sync()
+      const off = slots.subscribe(dock, sync)
+      return () => { off(); dispose?.() }
     }
 
     const indexes = new WeakMap()
@@ -191,7 +273,7 @@ window.__ModuleLoader__.load({
       if (child || placement === 'summary') return h('span', { style: base }, label)
       const { contextTokens: used, contextWindow: max } = data
       const percent = used != null && max > 0 ? (100 * used / max).toFixed(1) + '%' : null
-      const detail = placement === 'detail'
+      const detail = placement === 'detail' || placement === 'inline'
       const body = () => h('div', { style: { ...base, display: 'grid', gap: 8, textAlign: 'start',
         maxHeight: detail ? '45vh' : undefined, overflow: detail ? 'auto' : undefined } },
         credits && h('strong', null, credits),
@@ -206,6 +288,9 @@ window.__ModuleLoader__.load({
             h('span', { style: { width: 16, height: 16, borderRadius: '50%', mask: 'radial-gradient(transparent 42%, black 45%)',
               background: `conic-gradient(#7195ea ${percent}, ${tint} 0)` } }), t('context'), ' ', percent)),
         groups.length > 0 && h('div', { style: muted }, t(credits || groups.some(g => g.currency === 'USD' || /gpt/i.test(g.model)) ? 'api' : 'note')))
+      if (placement === 'inline') return h('details', {
+        'data-turn-cost': 'latest', style: { marginTop: 4, borderTop: line, paddingTop: 8 },
+      }, h('summary', { style: { cursor: 'pointer', overflowWrap: 'anywhere', fontWeight: 500 } }, label), body())
       return detail ? body() : h(Popover, { label, latest, footer: footerContent, body })
     }
 
@@ -222,7 +307,9 @@ window.__ModuleLoader__.load({
         function prefer(primary, first, legacy, second) {
           let active = false, available = false, remove
           function restore() {
-            if (available && !active && !remove && ctx.slots.spec(legacy)) remove = mount(legacy, second)
+            if (available && !active && !remove && ctx.slots.spec(legacy)) remove = legacy === dock
+              ? installUsage(ctx.slots, () => mount(legacy, second))
+              : mount(legacy, second)
           }
           function clear() {
             remove?.()
@@ -249,7 +336,7 @@ window.__ModuleLoader__.load({
         prefer('conversation.chat.turnCost',
           props => h(card, { ...props, footer: props.placement === 'latest',
             session: props.placement === 'latest' }),
-          'conversation.composer.dock',
+          dock,
           props => h(card, { ...props, placement: 'latest' }))
         ctx.slots.inject('subagent.catalog.metric', () => mount('subagent.catalog.metric', metric))
         ctx.slots.inject('subagent.activity.metric', () => mount('subagent.activity.metric', metric))

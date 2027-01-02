@@ -23,10 +23,12 @@ function load(names, lang = 'zh', control = {}) {
   }
   module.factory(id => { assert.equal(id, 'react'); return { createElement, Fragment: 'fragment', useState: () => [true], useLayoutEffect() {}, useRef() {} } }).apply({
     effect: fn => fn(), locale: { register: (_, texts) => { dict = texts[lang] } },
-    slots: { spec: n => declared.has(n), inject(n, fn) {
+    slots: { ...control.registry, spec: n => declared.has(n), inject(n, fn) {
       assert.ok(!waiting.has(n)); waiting.set(n, fn)
       if (declared.has(n)) control.add(n)
-    }, register({ name, order }, render) {
+    }, register(options, render) {
+      const { name, order } = options
+      if (name === dock) control.registration = options
       assert.ok(declared.has(name) && !slots[name])
       if (name.endsWith('-actions')) assert.equal(order, 100)
       slots[name] = props => render({ t: k => dict[k], ...props })
@@ -287,4 +289,65 @@ test('session summary keeps currencies independent and marks unknown parts', () 
   assert.match(html, /会话累计.*部分已知.*\$1[.]50000000/)
   assert.match(html, /价格未收录/)
   assert.doesNotMatch(html, /最近一轮|本轮/)
+})
+
+function stockFixture() {
+  const stock = { options: { id: 'usage', order: 1 }, module: '@deepseek-ai/dsh-client-ui-chat', inject: () => ({}) }
+  const entries = [stock]
+  const host = { nodes: [], registry: {
+    entries: () => entries,
+    subscribe(name, fn) {
+      assert.equal(name, dock)
+      host.sync = fn
+      return () => { delete host.sync }
+    },
+  } }
+  const app = load([dock], 'en', host)
+  const render = (usage, summary = data, mode = 'full') => app[dock]({
+    useProjection: k => ({ turnCost: { summary }, tokenUsage: usage })[k],
+    usePerformanceUsage: pick => pick(mode),
+  })
+  return { app, entries, host, render, stock }
+}
+
+const usage = { uncachedInputTokens: 100, cacheReadTokens: 700, cacheWriteTokens: 200, outputTokens: 543 }
+test('stock replacement keeps token buckets separate from ended session estimates', () => {
+  const { host, render, stock } = stockFixture()
+  assert.equal(host.registration.id, 'usage')
+  assert.equal(host.registration.order, 1)
+  assert.equal(host.registration.priority, -1)
+  assert.equal(host.registration.inject, stock.inject)
+  const html = render(usage)
+  assert.match(html, /1.5K tok · Cache hit 70%/)
+  assert.match(html, /1,543 tok.*100 tok.*700 tok.*200 tok.*543 tok.*Session total.*¥0.00000100/s)
+  assert.equal(host.nodes.filter(n => n.tag === 'button').length, 1)
+  assert.ok(host.nodes.some(n => n.tag === 'details' && n.props['data-turn-cost'] === 'latest'))
+  assert.doesNotMatch(render(usage, data, 'compact'), /1.5K tok/)
+  assert.doesNotMatch(render(usage, null), /Session total/)
+  assert.match(render(null), /Session total/)
+  assert.equal(render(null, null), null)
+})
+test('cache hit never rounds a miss to a full hit and handles output-only usage', () => {
+  const { render } = stockFixture()
+  const view = { ...usage, uncachedInputTokens: 1, cacheReadTokens: 9999, cacheWriteTokens: 0 }
+  assert.match(render(view), /99.99%/)
+  assert.match(render({ ...view, uncachedInputTokens: 0 }), /100%/)
+  assert.doesNotMatch(render({ ...view, uncachedInputTokens: 0, cacheReadTokens: 0 }, null), /Cache hit|Cache write/)
+  assert.match(render({ ...view, cacheReadTokens: Number.MAX_SAFE_INTEGER - 1000 }), /99.999/)
+})
+test('competing entry, reload, enhanced host and unload leave no orphan control', async () => {
+  const { host, entries, stock } = stockFixture()
+  entries.push({ ...stock, module: 'other' })
+  host.sync()
+  assert.equal(host.registration.id, 'dsh-plugin-turn-cost')
+  entries.pop()
+  host.sync()
+  assert.equal(host.registration.id, 'usage')
+  host.add(native)
+  assert.equal(host.sync, undefined)
+  host.drop(native)
+  await Promise.resolve()
+  assert.equal(host.registration.id, 'usage')
+  host.stop()
+  assert.equal(host.sync, undefined)
 })
