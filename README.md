@@ -6,7 +6,7 @@ Per-turn cost estimates for DeepSeek Harness Web. Reads provider-reported usage;
 
 ## 使用
 
-在 DSH Web（基线 0.3.0-rc.4）中安装插件并刷新。点击消息操作栏的数据库图标查看费用；缺少消息关联时通过轮尾入口查看。按 Esc 或点击外部可关闭。不改变内置 Token 统计。
+在 DSH Web（基线 0.3.0-rc.4 / 0.4.1-alpha.2）中安装插件并刷新。点击消息操作栏的数据库图标查看费用；缺少消息关联时通过轮尾入口查看。按 Esc 或点击外部可关闭。不改变内置 Token 统计。
 
 增强版 DSH 中，费用按钮优先注册到 `conversation.chat.trailing-actions`，位于时间前最右侧（分支与用量之后、时钟之前）；该槽不可用时退回 `conversation.chat.assistant-actions`（位置靠后，在复制操作之后）。子智能体悬浮窗的 `subagent.catalog.metric` 槽按子会话独立估价，只读取该子会话的用量，不合并父会话合计。这些入口仅在 DSH 提供对应槽位时显示；老版 DSH 缺少这些能力时不注册入口，也不改变 DSH 的基础行为。
 
@@ -16,7 +16,7 @@ CodeBuddy（`codebuddy`、`codebuddy_intl`）上报的积分与 API 参考费用
 
 ## Usage
 
-Install the plugin in DSH Web (baseline 0.3.0-rc.4) and refresh. Click the database icon in the message action bar to view costs; use the turn-tail entry when a message association is unavailable. Press Esc or click outside to close. Built-in token statistics are unchanged.
+Install the plugin in DSH Web (baseline 0.3.0-rc.4 / 0.4.1-alpha.2) and refresh. Click the database icon in the message action bar to view costs; use the turn-tail entry when a message association is unavailable. Press Esc or click outside to close. Built-in token statistics are unchanged.
 
 On enhanced DSH builds, the cost button registers to `conversation.chat.trailing-actions` first, at the far right before the clock (after branch and usage); when that slot is unavailable it falls back to `conversation.chat.assistant-actions`, which sits further back after copy. The sub-agent floating window's `subagent.catalog.metric` slot estimates each child session independently from that child's own usage, without merging the parent total. These entries appear only when the installed DSH provides the slots; older DSH versions without them keep their base behavior and receive no extra UI.
 
